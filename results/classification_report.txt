@@ -1,0 +1,13 @@
+              precision    recall  f1-score   support
+
+        Fist     0.9890    1.0000    0.9945       180
+          OK     1.0000    0.9889    0.9944       180
+   Open Hand     0.9783    1.0000    0.9890       180
+    Pointing     1.0000    1.0000    1.0000        60
+ Thumbs Down     0.9674    0.9889    0.9780       180
+   Thumbs Up     1.0000    1.0000    1.0000       180
+     Victory     0.9884    0.9444    0.9659       180
+
+    accuracy                         0.9877      1140
+   macro avg     0.9890    0.9889    0.9888      1140
+weighted avg     0.9878    0.9877    0.9877      1140

@@ -1,0 +1,981 @@
+% =====================================================================
+%  Rapport de projet - Sujet 8 : Hand Gesture Recognition + commandes vocales
+%  Compilation : pdflatex rapport.tex (deux fois, pour la table des matieres)
+%  Les figures sont dans figures/ (regenerables : python generer_figures.py)
+% =====================================================================
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage[table]{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,babel}
+\usepackage[hidelinks]{hyperref}
+
+% --- Couleurs (bleu = main gauche, orange = main droite, comme dans la demo)
+\definecolor{bleu}{HTML}{257DE0}
+\definecolor{orange}{HTML}{F47230}
+\definecolor{encre}{HTML}{14213D}
+\definecolor{gris}{HTML}{666666}
+\definecolor{fond}{HTML}{F4F6F8}
+\definecolor{vert}{HTML}{1E7A46}
+
+\captionsetup{font=small,labelfont={bf,color=encre},format=hang}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+
+% --- Code
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{bleu}\bfseries,
+  commentstyle=\color{gris}\itshape,
+  stringstyle=\color{orange!80!black},
+  backgroundcolor=\color{fond},
+  frame=single, rulecolor=\color{fond},
+  numbers=left, numberstyle=\tiny\color{gris}, numbersep=6pt,
+  breaklines=true, showstringspaces=false, tabsize=4,
+  xleftmargin=1.5em, framexleftmargin=1.5em,
+  language=Python
+}
+
+% --- En-tetes
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{gris}Sujet 8 -- Gestes de la main et commandes vocales}
+\fancyhead[R]{\small\color{gris}\leftmark}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+\newcommand{\ok}{\textcolor{vert}{\textbf{oui}}}
+\newcommand{\non}{\textcolor{orange!85!black}{\textbf{non}}}
+\newcommand{\partiel}{\textcolor{orange!85!black}{\textbf{partiel}}}
+\newcommand{\fichier}[1]{\texttt{#1}}
+
+\begin{document}
+
+% =====================================================================
+%  PAGE DE GARDE
+% =====================================================================
+\begin{titlepage}
+\centering
+{\large [Nom de l'établissement]\par}
+\vspace{2pt}
+{\normalsize Filière 5IAD -- Vision par ordinateur\par}
+\vspace{3.2cm}
+{\color{encre}\rule{\linewidth}{1.2pt}\par}
+\vspace{0.5cm}
+{\Huge\bfseries\color{encre} Reconnaissance de gestes de la main\\[4pt] et commandes vocales\par}
+\vspace{0.4cm}
+{\Large\color{gris} Une interface multimodale temps réel : vision + audio\par}
+\vspace{0.5cm}
+{\color{encre}\rule{\linewidth}{1.2pt}\par}
+\vspace{1.5cm}
+{\large Rapport de projet -- Sujet n\textsuperscript{o}\,8\par}
+\vfill
+\begin{tabular}{ll}
+\textbf{Réalisé par :} & [Prénom Nom] \\
+\textbf{Encadré par :} & [Nom de l'enseignant] \\
+\textbf{Année :} & 2026--2027 \\
+\end{tabular}
+\vspace{1.5cm}
+
+{\large Décembre 2026\par}
+\end{titlepage}
+
+% =====================================================================
+%  RESUME
+% =====================================================================
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+
+Ce projet réalise une démonstration temps réel qui reconnaît, à la webcam, les gestes des deux mains et distingue la main gauche de la main droite. Elle comprend aussi des commandes vocales simples prononcées au micro, et fusionne les deux modalités.
+
+La chaîne de vision suit le schéma vu en cours : acquisition, prétraitement, analyse, décision. Le prétraitement est activable : filtres gaussien et médian, égalisation d'histogramme CLAHE, correction gamma automatique. MediaPipe Hands extrait 21 points caractéristiques (\emph{keypoints}) par main. Ils sont normalisés, puis un Random Forest les classe parmi 7 gestes.
+
+La partie audio suit la même logique : filtre passe-haut, détection d'activité vocale par énergie, puis reconnaissance hors ligne avec Vosk, limitée à six commandes. La fusion n'exécute une commande vocale que si un geste compatible la confirme dans les 2,5\,s.
+
+Les tests ont révélé deux défauts majeurs du premier modèle. Il ne reconnaissait la main opposée qu'à 24,4\,\%, et seulement 50,2\,\% de nouveaux exemples plus variés. Une augmentation miroir des données, puis une seconde collecte, portent la précision à 98,8\,\% sur 7 gestes et les deux mains. Trois optimisations du code font passer la fluidité mesurée en conditions réelles de 9,7 à 18,0 images par seconde, au-delà de l'objectif de 15.
+
+\medskip
+\noindent\textbf{Mots-clés :} vision par ordinateur, keypoints, MediaPipe, Random Forest, prétraitement d'image, détection d'activité vocale, Vosk, fusion multimodale, temps réel.
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+% =====================================================================
+\chapter{Introduction}
+% =====================================================================
+
+\section{Contexte}
+La reconnaissance de gestes de la main est une application classique de la vision par ordinateur. Elle permet de piloter un système sans contact physique : présentation, domotique, accessibilité, environnement stérile. Le cahier des charges ajoute à la vision des \textbf{commandes vocales}, ce qui fait de la démonstration une interface \emph{multimodale}. Un geste seul peut être ambigu, une voix seule peut se déclencher sur du bruit. Les deux ensemble rendent l'interaction plus robuste et plus naturelle.
+
+\section{Objectifs du cahier des charges}
+Le tableau~\ref{tab:objectifs} résume les exigences, classées par priorité.
+
+\begin{table}[H]
+\centering
+\caption{Exigences du cahier des charges (sujet 8, version 2.1).}
+\label{tab:objectifs}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.6cm}X}
+\toprule
+\textbf{Priorité} & \textbf{Exigences} \\
+\midrule
+Obligatoire & Détection temps réel à la webcam ; 21 keypoints visibles ; distinction main gauche / main droite ; au moins 5 gestes ; commandes vocales (« ouvre », « ferme », « ok », « stop », « gauche », « droite ») avec réduction de bruit et détection d'activité vocale ; fusion geste + voix ; affichage du geste, de la main, de la confiance, du FPS et de la dernière commande ; au moins 15 FPS ; code commenté et facile à lancer. \\
+Recommandée & Prétraitement d'image activable ; stabilisation des labels ; deux mains avec labels indépendants ; messages clairs (aucune main, micro inactif). \\
+Bonus & Historique des gestes et commandes ; compteur par geste ; raccourcis clavier ; enregistrement de la démo. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Démarche}
+Le travail a suivi l'ordre imposé par le cahier des charges : analyser le code existant, le vérifier, planifier les améliorations, les implémenter, tester puis documenter. Le code initial couvrait la collecte de données, l'entraînement d'un Random Forest et une démonstration à une seule main. Le chapitre~\ref{chap:existant} en dresse le bilan. Les chapitres suivants décrivent chaque brique du système final, puis ses performances mesurées.
+
+% =====================================================================
+\chapter{Analyse de l'existant}
+\label{chap:existant}
+% =====================================================================
+
+\section{Code de départ}
+Le projet initial comprenait six scripts Python (tableau~\ref{tab:existant}). Ils formaient un pipeline d'apprentissage complet, mais la démonstration ne gérait qu'une main et aucune partie audio.
+
+\begin{table}[H]
+\centering
+\caption{Scripts du projet initial.}
+\label{tab:existant}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\textbf{Fichier} & \textbf{Rôle} \\
+\midrule
+\fichier{hand\_detection.py} & Test de MediaPipe : squelette d'une main, message « No hand detected ». \\
+\fichier{collect\_data.py} & Collecte des 21 keypoints dans \fichier{data/gestures.csv} (6 gestes $\times$ 300 exemples). \\
+\fichier{preprocessing.py} & Nettoyage et normalisation : poignet à l'origine, mise à l'échelle. \\
+\fichier{train\_model.py} & Random Forest de 200 arbres, découpage 80/20 stratifié. \\
+\fichier{evaluate\_model.py} & Métriques, matrice de confusion, importance des keypoints. \\
+\fichier{predict.py} & Démonstration à une main : geste, confiance, moyenne glissante sur 5 images. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Tableau de vérification}
+Le tableau~\ref{tab:verif} reprend la grille de vérification du cahier des charges (section 3.1). Il compare l'état initial et l'état final.
+
+\begin{table}[H]
+\centering
+\caption{Grille de vérification de la démonstration live.}
+\label{tab:verif}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Fonctionnalité} & \textbf{Avant} & \textbf{Après} \\
+\midrule
+Détection temps réel & \partiel{} : 1 main maximum & \ok{} : jusqu'à 2 mains \\
+21 keypoints & \ok{} : dessin MediaPipe par défaut & \ok{} : squelette coloré par main \\
+Gauche / Droite & \non{} & \ok{} : « Main Gauche » / « Main Droite » \\
+Gestes ($\geq 3$) & \partiel{} : 6 gestes, mais 24,4\,\% sur la main opposée & \ok{} : 7 gestes, 98,8\,\% sur les deux mains \\
+Fluidité ($\geq 15$ FPS) & \partiel{} : non mesurée & \ok{} : 18,0 FPS mesurés en live \\
+Absence de main & \ok{} : message affiché & \ok{} : message centré + panneau \\
+Commandes vocales & \non{} & \ok{} : 6 commandes, Vosk hors ligne \\
+Fusion geste + voix & \non{} & \ok{} : confirmation par geste en 2,5\,s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Défauts identifiés}
+\begin{enumerate}
+\item \textbf{Environnement non portable.} L'environnement virtuel \fichier{.venv} avait été créé sur un autre poste et pointait vers un Python inexistant. Un nouvel environnement \fichier{.venv-demo} (Python 3.10) a été créé, et les versions des dépendances figées dans \fichier{requirements-demo.txt}.
+\item \textbf{Modèle dépendant de la main.} Les données venaient d'une seule main. Sur la main opposée, le modèle ne reconnaissait correctement que 24,4\,\% des exemples (section~\ref{sec:miroir}).
+\item \textbf{Une seule main} : \texttt{max\_num\_hands=1}.
+\item \textbf{Collecte bloquée.} Le script de collecte s'arrêtait à 300 exemples par geste. Comme ce quota était déjà atteint, il était impossible d'enrichir les données.
+\item \textbf{Inférence lente.} Chaque prédiction du Random Forest coûtait 26,5\,ms par main (section~\ref{sec:optim}).
+\item \textbf{Caméra lente.} Avec l'API DirectShow, la webcam plafonnait à 11,5 images par seconde, contre 30 avec Media Foundation.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Architecture du système}
+% =====================================================================
+
+\section{Pipeline général}
+Chaque image traverse les huit étapes de la figure~\ref{fig:pipeline}. La partie audio tourne dans un thread séparé : la reconnaissance vocale ne bloque jamais la vidéo. Les commandes reconnues passent par une file d'attente, que la boucle principale lit à chaque image.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=4mm and 5mm,
+  etape/.style={draw=encre!30, fill=fond, rounded corners=3pt, minimum height=13mm,
+                text width=24mm, align=center, font=\small},
+  audio/.style={etape, fill=bleu!10, draw=bleu!40},
+  fleche/.style={-{Stealth[length=2.2mm]}, thick, color=encre!70}]
+\node[etape] (a) {\textbf{1. Capture}\\OpenCV 640$\times$480};
+\node[etape, right=of a] (b) {\textbf{2. Prétraitement}\\filtres, CLAHE, gamma};
+\node[etape, right=of b] (c) {\textbf{3. Keypoints}\\MediaPipe Hands};
+\node[etape, right=of c] (d) {\textbf{4. Gauche/Droite}\\handedness};
+\node[etape, below=11mm of d] (e) {\textbf{5. Geste}\\Random Forest + lissage};
+\node[etape, left=of e] (g) {\textbf{7. Fusion}\\voix confirmée par geste};
+\node[etape, left=of g] (h) {\textbf{8. Affichage}\\squelette, panneau};
+\node[audio, below=11mm of g] (f) {\textbf{6. Voix} (thread)\\passe-haut, VAD, Vosk};
+\node[audio, left=of f] (m) {\textbf{Micro}\\16\,kHz mono};
+\draw[fleche] (a) -- (b); \draw[fleche] (b) -- (c); \draw[fleche] (c) -- (d);
+\draw[fleche] (d) -- (e); \draw[fleche] (e) -- (g); \draw[fleche] (g) -- (h);
+\draw[fleche] (m) -- (f); \draw[fleche] (f) -- node[right,font=\footnotesize,gris]{file} (g);
+\end{tikzpicture}
+\caption{Pipeline de la démonstration : vision (gris) et audio (bleu) en parallèle.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Organisation du code}
+Le code est découpé en modules à responsabilité unique (tableau~\ref{tab:modules}). Tous les paramètres réglables (seuils, fenêtres, chemins) sont regroupés dans \fichier{config.py}, ce qui permet d'adapter la démonstration sans toucher au reste du code.
+
+\begin{table}[H]
+\centering
+\caption{Modules du système final (dossier \fichier{src/}).}
+\label{tab:modules}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\textbf{Module} & \textbf{Responsabilité} \\
+\midrule
+\fichier{demo.py} & Boucle principale, caméra en thread, raccourcis clavier, enregistrement, mesure des temps. \\
+\fichier{config.py} & Tous les paramètres. \\
+\fichier{image\_preprocessing.py} & Filtres gaussien et médian, CLAHE, gamma automatique. \\
+\fichier{gesture\_classifier.py} & Random Forest vectorisé, classifieur à règles, lissage par main. \\
+\fichier{audio\_commands.py} & Thread micro : passe-haut, VAD, Vosk, détection du micro muet. \\
+\fichier{fusion.py} & Fusion geste + voix, états du système, historique, compteurs. \\
+\fichier{hud.py} & Dessin du squelette et du panneau d'informations. \\
+\fichier{collect\_data.py} & Collecte incrémentale de nouveaux exemples. \\
+\fichier{preprocessing.py}, \fichier{train\_model.py}, \fichier{evaluate\_model.py} & Préparation des données, entraînement, évaluation. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Environnement technique}
+\begin{itemize}
+\item Python 3.10, MediaPipe 0.10.21, OpenCV 4.11, scikit-learn 1.7, NumPy 1.26, SciPy 1.15.
+\item Audio : \texttt{sounddevice} pour le micro, Vosk 0.3.45 avec le modèle français \texttt{vosk-model-small-fr-0.22} (hors ligne, 66\,Mo).
+\item Machine de test : ordinateur portable Intel Core i7-7600U (2 cœurs, 4 threads), webcam intégrée 640$\times$480 à 30 images/s.
+\end{itemize}
+
+% =====================================================================
+\chapter{Acquisition et prétraitement de l'image}
+% =====================================================================
+
+\section{Acquisition}
+OpenCV lit la webcam en 640$\times$480, la résolution minimale demandée. L'image est inversée horizontalement (effet miroir), pour deux raisons : l'utilisateur se voit comme dans un miroir, et c'est la convention attendue par MediaPipe pour étiqueter correctement la main gauche et la main droite.
+
+OpenCV stocke les pixels dans l'ordre \textbf{BGR}, alors que MediaPipe attend du \textbf{RGB} : une conversion \texttt{cv2.cvtColor} précède donc la détection. Sous Windows, l'API Media Foundation (MSMF) livre 30 images/s, contre 11,5 avec DirectShow sur la même webcam.
+
+\section{Modes de prétraitement}
+Six modes sont disponibles ; la touche \texttt{P} passe de l'un à l'autre pendant la démonstration (tableau~\ref{tab:pretraitement}). La figure~\ref{fig:pretraitement} les compare sur une image volontairement assombrie et bruitée.
+
+\begin{table}[H]
+\centering
+\caption{Modes de prétraitement et notions du cours associées.}
+\label{tab:pretraitement}
+\begin{tabularx}{\linewidth}{l>{\raggedright\arraybackslash}p{4.3cm}X}
+\toprule
+\textbf{Mode} & \textbf{Notion du cours} & \textbf{Effet recherché} \\
+\midrule
+Gaussien $5\times5$ & Convolution, filtre passe-bas & Atténuer le bruit du capteur \\
+Médian $5\times5$ & Filtre non linéaire & Supprimer le bruit impulsionnel (« poivre et sel ») \\
+CLAHE & Égalisation d'histogramme adaptative & Relever le contraste local \\
+Gamma auto & Correction gamma par table (LUT) & Ramener la luminosité moyenne vers le gris \\
+Complet & Gaussien + CLAHE + gamma & Scène sombre et bruitée \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/pretraitement_modes.png}
+\caption{Les six modes appliqués à une image de la démonstration, assombrie à 45\,\% et bruitée (bruit gaussien d'écart-type 12).}
+\label{fig:pretraitement}
+\end{figure}
+
+\subsection{Filtre gaussien}
+Le filtre gaussien est une convolution de l'image $I$ par un noyau $G_\sigma$ :
+\begin{equation}
+(I * G_\sigma)(x,y) = \sum_{u,v} I(x-u,\,y-v)\, G_\sigma(u,v),
+\qquad G_\sigma(u,v) = \frac{1}{2\pi\sigma^2}\, e^{-\frac{u^2+v^2}{2\sigma^2}}.
+\end{equation}
+C'est un passe-bas : il atténue les hautes fréquences, donc le bruit du capteur, mais il adoucit aussi les contours. Avec un noyau $5\times5$ et $\sigma$ calculé par OpenCV ($\sigma \approx 1{,}1$), le flou reste léger et MediaPipe détecte toujours les doigts.
+
+\subsection{Filtre médian}
+Le filtre médian remplace chaque pixel par la médiane de son voisinage. Non linéaire, il supprime les pixels aberrants sans les étaler, et préserve mieux les contours que le filtre gaussien. La figure~\ref{fig:zoom} compare les deux sur un détail de l'image.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/pretraitement_zoom_bruit.png}
+\caption{Détail agrandi : le gaussien lisse le bruit en l'étalant, le médian l'élimine en gardant des contours plus nets.}
+\label{fig:zoom}
+\end{figure}
+
+\subsection{Égalisation d'histogramme adaptative (CLAHE)}
+L'égalisation d'histogramme étire les niveaux de gris pour occuper toute la plage $[0,255]$. La variante CLAHE~\cite{zuiderveld} l'applique par tuiles ($8\times8$ ici). Elle limite l'amplification par un seuil de coupure (\texttt{clipLimit = 2}), pour ne pas faire exploser le bruit dans les zones uniformes.
+
+Elle est appliquée au seul canal de luminance $L$ de l'espace \textbf{LAB} : les canaux de couleur $a$ et $b$ restent intacts. La couleur de la peau ne change donc pas, et MediaPipe la reconnaît toujours.
+
+\subsection{Correction gamma automatique}
+La correction gamma applique $s = 255\,(r/255)^{\gamma}$ à chaque pixel, à travers une table de correspondance (LUT) de 256 valeurs précalculée. Le $\gamma$ est choisi automatiquement pour ramener la luminance moyenne $\mu \in\, ]0,1[$ vers le gris moyen :
+\begin{equation}
+\mu^{\gamma} = 0{,}5 \quad\Longrightarrow\quad \gamma = \frac{\ln 0{,}5}{\ln \mu}, \qquad \gamma \in [0{,}4\,;\,2{,}5].
+\end{equation}
+Une image sombre ($\mu < 0{,}5$) donne $\gamma < 1$, ce qui l'éclaircit. La figure~\ref{fig:histo} montre l'effet des deux corrections sur l'histogramme de luminance.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/pretraitement_histogrammes.png}
+\caption{Histogrammes de luminance : l'image sombre se concentre à gauche ; CLAHE étale les niveaux, le gamma les recentre.}
+\label{fig:histo}
+\end{figure}
+
+\paragraph{Remarque.} Sur une image normalement éclairée, MediaPipe fonctionne très bien sans prétraitement. Le mode par défaut est donc « AUCUN », et les autres modes servent pour les scènes difficiles ou pour démontrer les notions du cours.
+
+% =====================================================================
+\chapter{Détection de la main et extraction des keypoints}
+% =====================================================================
+
+\section{MediaPipe Hands}
+MediaPipe Hands~\cite{mediapipe} détecte les mains en deux étapes. Un détecteur de paume localise chaque main dans l'image. Un second réseau prédit ensuite, dans la région trouvée, les coordonnées $(x,y,z)$ de 21 points caractéristiques (figure~\ref{fig:keypoints}) : $x$ et $y$ normalisés par la taille de l'image, $z$ une profondeur relative au poignet.
+
+D'une image à la suivante, la main est suivie (\emph{tracking}) sans relancer le détecteur, ce qui accélère le traitement. Le module renvoie aussi, pour chaque main, sa latéralité (\emph{handedness}) : « Left » ou « Right », avec un score.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\linewidth]{figures/keypoints_21.png}
+\caption{Les 21 keypoints d'une main ouverte issue du dataset. En orange, les bouts des doigts.}
+\label{fig:keypoints}
+\end{figure}
+
+Les paramètres retenus sont : 2 mains au maximum, \texttt{model\_complexity = 1} (keypoints plus précis), confiance de détection 0,6 et confiance de suivi 0,5.
+
+\section{Normalisation des keypoints}
+Les coordonnées brutes dépendent de la position de la main dans l'image et de sa distance à la caméra. Pour que le classifieur ne voie que la \emph{forme} de la main, chaque vecteur de 63 valeurs ($21\times3$) est normalisé en deux temps (figure~\ref{fig:normalisation}, panneaux 1 et 2) :
+\begin{enumerate}
+\item \textbf{Translation} : le poignet (point 0) devient l'origine, $\mathbf{p}_i \leftarrow \mathbf{p}_i - \mathbf{p}_0$ ;
+\item \textbf{Mise à l'échelle} : division par la plus grande distance au poignet, $\mathbf{p}_i \leftarrow \mathbf{p}_i / \max_j \lVert \mathbf{p}_j \rVert$.
+\end{enumerate}
+
+\begin{lstlisting}[caption={Normalisation des keypoints (\fichier{preprocessing.py}).}]
+def normalize_landmarks(landmarks):
+    points = np.array(landmarks, dtype=np.float64).reshape(21, 3)
+    points = points - points[0].copy()             # poignet a l'origine
+    max_distance = np.max(np.linalg.norm(points, axis=1))
+    if max_distance > 1e-8:
+        points = points / max_distance             # taille de la main = 1
+    return points.flatten()
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/normalisation_miroir.png}
+\caption{Trois exemples du geste « Victoire » : coordonnées brutes, puis normalisées (poignet à l'origine, marqué d'une croix), puis reflétées en miroir.}
+\label{fig:normalisation}
+\end{figure}
+
+\section{Main gauche, main droite}
+\label{sec:miroir}
+
+\subsection{Étiquetage}
+L'étiquette « Main Gauche » ou « Main Droite » vient directement de MediaPipe. Le modèle suppose une image miroir, c'est-à-dire prise par une caméra frontale et inversée horizontalement : c'est exactement notre cas. Si les deux mains reçoivent ponctuellement la même étiquette, la position tranche : dans l'image miroir, la main gauche de l'utilisateur est celle de gauche.
+
+\subsection{Le problème de la main opposée}
+Le dataset initial avait été collecté avec une seule main. Testé sur des mains reflétées, qui reproduisent la main opposée, le modèle initial ne trouvait le bon geste que dans \textbf{24,4\,\%} des cas : la main gauche n'était pratiquement jamais reconnue.
+
+\subsection{Augmentation miroir}
+Une main gauche est le reflet d'une main droite. Les coordonnées étant centrées sur le poignet, ce reflet revient simplement à changer le signe des $x$ : $x \mapsto -x$ (figure~\ref{fig:normalisation}, panneau 3). Les ensembles d'entraînement et de test sont donc doublés par leurs reflets. Le modèle devient ainsi indépendant de la main, sans collecter de nouvelles données : \textbf{99,4\,\%} sur les deux mains.
+
+\begin{lstlisting}[caption={Augmentation miroir (\fichier{train\_model.py}).}]
+X_COLUMNS = [f"x{i}" for i in range(21)]
+
+def mirror(X):
+    X = X.copy()
+    X[X_COLUMNS] = -X[X_COLUMNS]      # reflet horizontal autour du poignet
+    return X
+
+X_train = pd.concat([X_train, mirror(X_train)], ignore_index=True)
+y_train = pd.concat([y_train, y_train], ignore_index=True)
+\end{lstlisting}
+
+% =====================================================================
+\chapter{Constitution du dataset}
+% =====================================================================
+
+\section{Collecte}
+Le script \fichier{collect\_data.py} affiche la webcam et le squelette détecté. L'utilisateur choisit un geste (touches 0 à 6), puis lance l'enregistrement (touche S). Un exemple de 63 coordonnées est enregistré toutes les 0,15\,s, ce qui évite les doublons d'images consécutives presque identiques. La version finale du script \emph{ajoute} les exemples au fichier existant, affiche la main utilisée, et propose un septième geste, « Index pointé ».
+
+\section{Deux sessions}
+Une première session de 1\,800 exemples (300 par geste) avait été réalisée avec une seule main, dans une seule position. Les tests en direct affichaient souvent « Geste inconnu ».
+
+Une deuxième session a donc ajouté 150 exemples par geste, en alternant les mains et en variant la distance, la position et l'angle. Elle a aussi apporté les 150 premiers exemples d'« Index pointé ». Le dataset final compte \textbf{2\,850 exemples} (figure~\ref{fig:dataset}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/dataset_sessions.png}
+\caption{Composition du dataset par geste et par session.}
+\label{fig:dataset}
+\end{figure}
+
+Le prétraitement des données convertit les coordonnées en nombres et supprime les valeurs invalides, les doublons et les mains de taille nulle, avant de normaliser chaque exemple.
+
+% =====================================================================
+\chapter{Classification des gestes}
+% =====================================================================
+
+\section{Gestes reconnus}
+Le système reconnaît \textbf{7 gestes} (tableau~\ref{tab:gestes}), deux de plus que le minimum demandé.
+
+\begin{table}[H]
+\centering
+\caption{Gestes reconnus.}
+\label{tab:gestes}
+\begin{tabular}{lll}
+\toprule
+\textbf{Geste} & \textbf{Description} & \textbf{Usage dans la fusion} \\
+\midrule
+Main ouverte & 5 doigts tendus & « ouvre », « stop » \\
+Poing fermé & tous les doigts repliés & « ferme » \\
+Pouce levé & poing, pouce vers le haut & « ok » \\
+Pouce baissé & poing, pouce vers le bas & -- \\
+Victoire & index et majeur en V & -- \\
+OK & pouce et index en anneau & « ok » \\
+Index pointé & seul l'index tendu & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Random Forest}
+Le classifieur principal est une forêt aléatoire~\cite{breiman} de 200 arbres (profondeur maximale 20, au moins 5 exemples pour diviser un nœud, au moins 2 par feuille), entraînée sur les 63 coordonnées normalisées. Ce choix se justifie ainsi :
+\begin{itemize}
+\item peu de données (quelques milliers d'exemples) : un réseau de neurones profond serait surdimensionné, et l'entraîner « from scratch » est hors du périmètre ;
+\item entraînement en 3\,s et prédiction rapide ;
+\item modèle interprétable : l'importance des variables indique quels keypoints comptent le plus (figure~\ref{fig:importance}) ;
+\item probabilités par classe, utilisées comme score de confiance et pour le lissage.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/feature_importance.png}
+\caption{Importance des 21 keypoints dans le Random Forest (somme sur $x$, $y$, $z$).}
+\label{fig:importance}
+\end{figure}
+
+\section{Classifieur à règles géométriques}
+Un second classifieur, purement géométrique, est disponible avec la touche \texttt{M}. Il sert à expliquer le principe et prend le relais si le modèle est absent.
+\begin{itemize}
+\item un doigt est \emph{tendu} si son extrémité est plus loin du poignet que son articulation intermédiaire : $d(\text{bout}, \text{poignet}) > 1{,}08 \times d(\text{PIP}, \text{poignet})$ ;
+\item \emph{OK} : le pouce et l'index se touchent (distance inférieure à 0,3 fois la taille de la paume), les trois autres doigts sont tendus ;
+\item \emph{Pouce levé / baissé} : quatre doigts repliés, pouce écarté, et position verticale du bout du pouce par rapport à la base de l'index.
+\end{itemize}
+Les seuils ont été calibrés sur les distributions mesurées dans le dataset. Ce classifieur atteint 88,6\,\% sur la première session de données, contre 99,4\,\% pour le Random Forest. Les captures du chapitre~\ref{chap:demo} ont été prises dans ce mode.
+
+\section{Stabilisation des prédictions}
+Une prédiction image par image fait « clignoter » les étiquettes. Pour chaque main, identifiée par son côté :
+\begin{enumerate}
+\item les vecteurs de probabilités des 7 dernières images sont moyennés (moyenne glissante) ;
+\item si la meilleure probabilité moyenne est inférieure à 0,60, le geste affiché est « Geste inconnu » ;
+\item un geste n'est compté dans l'historique, et pris en compte par la fusion, qu'après 5 images consécutives identiques ;
+\item quand une main disparaît, son historique est effacé.
+\end{enumerate}
+
+\section{Résultats}
+\subsection{Évaluation}
+Le jeu de test (20\,\%, stratifié, avec ses reflets) n'a jamais servi à l'entraînement. Le modèle final y atteint \textbf{98,8\,\%} de précision globale et un F1-score moyen de 98,9\,\%, soit 14 erreurs sur 1\,140 prédictions (figure~\ref{fig:confusion}). Les confusions restantes concernent surtout Victoire et Pouce baissé.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/confusion_matrix.png}
+\caption{Matrice de confusion du modèle final sur le jeu de test (7 gestes, deux mains).}
+\label{fig:confusion}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{figures/performance_metrics.png}
+\caption{Métriques globales du modèle final (moyennes macro).}
+\label{fig:metriques}
+\end{figure}
+
+\subsection{Évolution du modèle}
+La figure~\ref{fig:evolution} retrace les trois versions du modèle. Les chutes mesurées (en orange) ont chacune conduit à une correction.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/evolution_modele.png}
+\caption{Précision du Random Forest au fil des versions. v1 : modèle initial ; v2 : augmentation miroir ; v3 : deuxième collecte.}
+\label{fig:evolution}
+\end{figure}
+
+Le constat le plus instructif concerne la version v2. Malgré ses 99,4\,\% sur son propre jeu de test, elle ne reconnaissait que \textbf{50,2\,\%} des nouveaux exemples plus variés, et 39\,\% d'entre eux tombaient sous le seuil de confiance (« Geste inconnu »). La figure~\ref{fig:rappel} détaille cet écart par geste. Le pouce levé (7\,\%) et le pouce baissé (0\,\%) n'avaient été vus que sous un seul angle. Une bonne précision sur un jeu de test tiré des mêmes conditions ne garantit donc pas la robustesse : c'est la \emph{variété} des données qui la donne.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth]{figures/rappel_par_geste.png}
+\caption{Rappel par geste : ancien modèle sur les nouveaux exemples, nouveau modèle sur le jeu de test.}
+\label{fig:rappel}
+\end{figure}
+
+% =====================================================================
+\chapter{Reconnaissance des commandes vocales}
+% =====================================================================
+
+\section{Pipeline audio}
+La partie audio reprend la structure du pipeline image :
+\begin{enumerate}
+\item \textbf{Acquisition} : micro à 16\,kHz mono, par blocs de 30\,ms (480 échantillons), dans un thread séparé ;
+\item \textbf{Prétraitement} : filtre passe-haut ;
+\item \textbf{Détection d'activité vocale} (VAD) : seuil d'énergie adaptatif ;
+\item \textbf{Reconnaissance} : Vosk, avec une grammaire restreinte aux commandes ;
+\item \textbf{Décision} : mot reconnu $\to$ commande canonique (tableau~\ref{tab:commandes}).
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Mots acceptés et commandes associées.}
+\label{tab:commandes}
+\begin{tabular}{ll}
+\toprule
+\textbf{Mots prononcés} & \textbf{Commande} \\
+\midrule
+ouvre, ouvrir, ouvert & OUVRE \\
+ferme, fermer, fermé & FERME \\
+ok, okay, d'accord & OK \\
+stop, arrête, arrêter & STOP \\
+gauche & GAUCHE \\
+droite & DROITE \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Filtre passe-haut}
+Un filtre de Butterworth d'ordre 4, de fréquence de coupure 100\,Hz (figure~\ref{fig:filtre}), supprime le ronflement électrique et le souffle grave, sans toucher aux fréquences de la voix (au-delà d'environ 100\,Hz). Il est appliqué bloc par bloc en conservant son état interne entre deux blocs, ce qui évite les discontinuités.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.65\linewidth]{figures/audio_filtre.png}
+\caption{Réponse en fréquence du filtre passe-haut.}
+\label{fig:filtre}
+\end{figure}
+
+\section{Détection d'activité vocale}
+Pour chaque bloc, l'énergie est mesurée par la valeur efficace $\text{RMS} = \sqrt{\frac{1}{N}\sum x_n^2}$. Le bruit de fond $b$ est estimé par une moyenne exponentielle lente, mise à jour uniquement pendant les silences : $b \leftarrow 0{,}95\,b + 0{,}05\,\text{RMS}$. Un bloc est considéré comme de la parole si :
+\begin{equation}
+\text{RMS} > \max(3\,b,\; 0{,}006).
+\end{equation}
+Deux mécanismes complètent ce seuil. Une \emph{temporisation de fin} (450\,ms) évite de couper un mot entre deux syllabes. Une mémoire des 250\,ms précédant la parole (\emph{pre-roll}) conserve le début du mot. Vosk ne reçoit que ces segments de parole.
+
+La figure~\ref{fig:vad} montre le fonctionnement complet sur un fichier de six commandes : signal, énergie et seuil, zones de parole détectées, spectrogramme.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/audio_signal_vad.png}
+\caption{Pipeline audio sur six commandes prononcées (voix de synthèse française). En vert, les segments retenus par la VAD ; les six commandes sont reconnues.}
+\label{fig:vad}
+\end{figure}
+
+\section{Reconnaissance avec Vosk}
+Vosk, basé sur la boîte à outils Kaldi~\cite{kaldi}, fonctionne entièrement hors ligne : pas de dépendance à Internet le jour de la présentation. Le recognizer reçoit une \textbf{grammaire} limitée aux mots du tableau~\ref{tab:commandes}, plus un symbole \texttt{[unk]} pour tout le reste. Le décodage est ainsi plus rapide et plus fiable qu'avec le vocabulaire complet.
+
+\subsection{Protection contre les faux positifs}
+Contrainte par la grammaire, Vosk a tendance à « forcer » des mots de commande dans une conversation normale. La phrase « il fait beau aujourd'hui » produisait ainsi un faux « ferme », avec une confiance de 0,57. Deux règles ont été ajoutées :
+\begin{itemize}
+\item la confiance de chaque mot doit atteindre 0,70 : les vraies commandes obtiennent 1,0 ;
+\item un segment de plus de 3 mots est traité comme une conversation et ignoré, car les commandes sont prononcées isolément.
+\end{itemize}
+
+\begin{lstlisting}[caption={Filtrage des résultats de Vosk (\fichier{audio\_commands.py}).}]
+words = res.get("result", [])
+# Un long segment est une conversation : on l'ignore
+if len(words) > config.VOICE_MAX_SEGMENT_WORDS:          # 3 mots
+    return [], res.get("text", "")
+for w in words:
+    if w["word"] in config.VOICE_COMMANDS and w.get("conf", 1.0) >= 0.70:
+        found.append(config.VOICE_COMMANDS[w["word"]])
+\end{lstlisting}
+
+\section{Résultats}
+Les tests ont été réalisés sur des fichiers de voix de synthèse française, en appliquant exactement la même chaîne que le flux du micro (tableau~\ref{tab:audio}, figure~\ref{fig:bruit}).
+
+\begin{table}[H]
+\centering
+\caption{Tests de la reconnaissance vocale.}
+\label{tab:audio}
+\begin{tabular}{lc}
+\toprule
+\textbf{Test} & \textbf{Résultat} \\
+\midrule
+6 commandes isolées & 6 / 6 \\
+Séquence des 6 commandes & 6 / 6, dans l'ordre \\
+Phrase contenant « ouvre » au milieu d'une conversation & ignorée \\
+Phrase sans commande & ignorée (faux positif supprimé) \\
+Bruit blanc ajouté, rapport signal/bruit 20\,dB & 6 / 6 \\
+Bruit blanc ajouté, rapport signal/bruit 10\,dB & 5 / 6 \\
+Bruit blanc ajouté, rapport signal/bruit 5\,dB & 2 / 6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.65\linewidth]{figures/audio_bruit.png}
+\caption{Robustesse de la reconnaissance au bruit blanc.}
+\label{fig:bruit}
+\end{figure}
+
+\paragraph{Limite constatée en conditions réelles.} Pendant les sessions de test, le micro intégré de l'ordinateur était coupé au niveau du système : son signal restait nul. Les commandes ont donc été envoyées avec les touches 1 à 6, qui injectent exactement les mêmes commandes dans la fusion. Le système détecte désormais ce cas : après 3\,s de signal quasi nul, le panneau affiche « Micro muet ». La reconnaissance au vrai micro reste à valider une fois celui-ci réactivé.
+
+% =====================================================================
+\chapter{Fusion geste + voix}
+% =====================================================================
+
+\section{Principe}
+La fusion est \textbf{tardive}, au niveau de la décision : chaque modalité produit sa propre décision (un geste stable, une commande vocale), puis une règle les combine. Le principe tient en une phrase : \emph{la voix propose, le geste confirme}. Une commande vocale ouvre une fenêtre de 2,5\,s, et l'action n'est exécutée que si un geste compatible est vu pendant cette fenêtre (tableau~\ref{tab:fusion}). Une fausse détection audio ne suffit donc jamais à déclencher une action.
+
+\begin{table}[H]
+\centering
+\caption{Table de fusion.}
+\label{tab:fusion}
+\begin{tabular}{lll}
+\toprule
+\textbf{Voix} & \textbf{Geste attendu} & \textbf{Action} \\
+\midrule
+« ouvre » & Main ouverte & objet virtuel OUVERT \\
+« ferme » & Poing fermé & objet virtuel FERMÉ \\
+« stop » & Main ouverte (paume) & système en PAUSE \\
+« ok » & OK ou Pouce levé & validation, ou reprise si en pause \\
+« gauche » / « droite » & aucun & seule cette main est prise en compte \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{États du système}
+La figure~\ref{fig:etats} décrit le comportement. En pause, seule la commande « ok » est acceptée. Après « gauche » ou « droite », seule la main désignée peut confirmer une commande.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=10mm and 22mm,
+  etat/.style={draw=encre!40, fill=fond, rounded corners=4pt, minimum width=30mm,
+               minimum height=11mm, align=center, font=\small},
+  fl/.style={-{Stealth[length=2mm]}, thick, color=encre!70},
+  lab/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt}]
+\node[etat] (attente) {\textbf{ACTIF}\\en attente};
+\node[etat, right=of attente, fill=orange!10] (pending) {\textbf{Commande}\\\textbf{en attente}\\(2,5\,s)};
+\node[etat, below=18mm of attente, fill=bleu!10] (pause) {\textbf{PAUSE}};
+\draw[fl] (attente) to[bend left=18] node[lab, above]{voix} (pending);
+\draw[fl] (pending) to[bend left=18] node[lab, below]{geste compatible : action\\ou délai dépassé : rejet} (attente);
+\draw[fl] (pending) |- node[lab, pos=0.75, below]{« stop » + paume} (pause);
+\draw[fl] (pause) to[bend left=25] node[lab, left]{« ok » + OK\\ou pouce levé} (attente);
+\end{tikzpicture}
+\caption{États du moteur de fusion.}
+\label{fig:etats}
+\end{figure}
+
+\begin{lstlisting}[caption={Confirmation d'une commande vocale par un geste (\fichier{fusion.py}).}]
+def update(self, hands, now=None):
+    if self.pending is None:
+        return
+    command, t0 = self.pending
+    candidates = hands
+    if self.focus is not None:                     # "gauche" / "droite"
+        candidates = [h for h in hands if h["side"] == self.focus]
+    for h in candidates:
+        if h["gesture"] in REQUIRED_GESTURES[command]:
+            self._execute(command, h, now)          # voix + geste : action
+            self.pending = None
+            return
+    if now - t0 > self.window:                      # 2,5 s sans geste : rejet
+        self._set_action(f"'{command}' rejete : geste non confirme", RED, now)
+        self.pending = None
+\end{lstlisting}
+
+\section{Validation}
+Huit scénarios ont été testés automatiquement, et tous se comportent comme prévu :
+\begin{enumerate}
+\item « ouvre » + poing : la commande reste en attente ;
+\item puis main ouverte : OUVERT ;
+\item « ferme » sans geste : rejet après 2,5\,s ;
+\item « gauche », puis « ferme » + poing de la main \emph{droite} : en attente ;
+\item puis poing de la main \emph{gauche} : FERMÉ ;
+\item « stop » + paume : PAUSE ;
+\item en pause, « ouvre » : ignoré ;
+\item « ok » + pouce levé : REPRISE.
+\end{enumerate}
+Les captures du chapitre suivant montrent plusieurs de ces transitions en direct.
+
+% =====================================================================
+\chapter{Interface et démonstration live}
+\label{chap:demo}
+% =====================================================================
+
+\section{Interface}
+La fenêtre de la démonstration juxtapose l'image de la caméra annotée (640$\times$480) et un panneau latéral de 360 pixels :
+\begin{itemize}
+\item sur l'image : squelette et boîte englobante, en \textcolor{bleu}{\textbf{bleu}} pour la main gauche et en \textcolor{orange}{\textbf{orange}} pour la main droite, avec l'étiquette « Main Droite : geste confiance\,\% » ;
+\item dans le panneau : FPS (vert au-dessus de 15), mode de prétraitement et classifieur actifs, geste de chaque main, état du micro et niveau sonore, dernière commande, état de la fusion (objet, système, main suivie, compte à rebours), historique des 5 derniers gestes et commandes, compteur par geste.
+\end{itemize}
+
+\section{Captures de la démonstration}
+Les captures suivantes sont extraites de l'enregistrement d'une session réelle (touche \texttt{R}). Le classifieur à règles était alors actif. Le micro étant coupé, les commandes vocales ont été simulées au clavier : le panneau indique « (clavier) ».
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/capture_open_hand.png}
+\caption{Main ouverte (droite, 90\,\%). Après « ouvre », la fusion confirme : « OUVERTURE confirmée : voix + Main ouverte (Droite) », et l'objet passe à OUVERT.}
+\label{fig:cap-open}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/capture_thumbs_up.png}
+\caption{Pouce levé. Le panneau montre la fusion précédente : « FERMETURE confirmée : voix + Poing fermé (Droite) ».}
+\label{fig:cap-thumb}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/capture_thumbs_down.png}
+\caption{Pouce baissé. Le système est en PAUSE (après « stop » + paume) : une nouvelle commande « stop » est ignorée.}
+\label{fig:cap-down}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/capture_ok.png}
+\caption{Geste OK. Dire « ok » avec ce geste fait sortir de la pause : « REPRISE : voix + OK (Droite) ».}
+\label{fig:cap-ok}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/capture_aucune_main.png}
+\caption{Aucune main détectée : message centré sur l'image et rappel dans le panneau.}
+\label{fig:cap-none}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/interface_deux_mains_dataset.png}
+\caption{Rendu de l'interface avec deux mains. Image construite à partir de keypoints réels du dataset, et non une capture en direct ; la main gauche, obtenue par miroir, est reconnue à 100\,\%.}
+\label{fig:cap-deux}
+\end{figure}
+
+\section{Commandes clavier}
+\begin{table}[H]
+\centering
+\caption{Raccourcis clavier de la démonstration.}
+\label{tab:touches}
+\begin{tabular}{cl}
+\toprule
+\textbf{Touche} & \textbf{Action} \\
+\midrule
+Q / Échap & quitter proprement \\
+P & changer de mode de prétraitement \\
+M & Random Forest $\leftrightarrow$ règles géométriques \\
+A & couper / réactiver l'audio \\
+R & démarrer / arrêter l'enregistrement (vidéo AVI + audio WAV) \\
+H & afficher / masquer l'historique \\
+C & remettre à zéro l'historique et les compteurs \\
+1 à 6 & voix simulée : ouvre, ferme, ok, stop, gauche, droite \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Robustesse de la démonstration}
+\begin{itemize}
+\item \textbf{Pas de main} : message clair (figure~\ref{fig:cap-none}) ;
+\item \textbf{micro absent, bloqué ou muet} : la cause est affichée, et les touches 1 à 6 prennent le relais ;
+\item \textbf{caméra en panne} : l'option \texttt{--video} rejoue une vidéo de secours en boucle ;
+\item \textbf{enregistrement} : la vidéo est écrite à débit fixe (20 images/s), en dupliquant ou sautant des images, pour rester synchronisée avec l'audio. Sur une session de 63,2\,s, la vidéo et le son durent exactement 63,2\,s.
+\end{itemize}
+
+% =====================================================================
+\chapter{Performances temps réel}
+\label{sec:optim}
+% =====================================================================
+
+\section{Mesures en conditions réelles}
+La fluidité a été mesurée pendant trois sessions réelles, avec des mains visibles sur 71 à 92\,\% des images (figure~\ref{fig:fps}). La première session, avec le code initial, n'atteignait que 9,7 FPS. Pour trouver la cause, la démonstration mesure désormais le temps passé dans chaque étape et l'affiche à la fermeture.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.68\linewidth]{figures/fps_sessions.png}
+\caption{FPS moyen mesuré au cours de trois sessions live successives.}
+\label{fig:fps}
+\end{figure}
+
+\section{Optimisations}
+\subsection{Inférence du Random Forest : de 26,5 à 0,8\,ms}
+La méthode \texttt{predict\_proba} de scikit-learn est optimisée pour prédire de grands lots d'un coup. Pour un seul exemple, ses vérifications refaites à chaque appel dominent le calcul : 26,5\,ms par main. Les 200 arbres sont donc rangés dans des tableaux NumPy, puis parcourus \emph{tous en même temps} : chaque étape de descente devient une poignée d'opérations vectorisées. Le résultat est strictement identique (écart maximal de 0 sur tout le jeu de test), en 0,8\,ms par main.
+
+\begin{lstlisting}[caption={Parcours vectorisé des 200 arbres (\fichier{gesture\_classifier.py}).}]
+x = np.asarray(feats, dtype=np.float32).astype(np.float64)
+node = np.zeros(n_trees, np.int64)            # un curseur par arbre
+while True:
+    left = self._left[rows, node]
+    active = left != -1                       # arbres pas encore sur une feuille
+    if not active.any():
+        break
+    go_left = x[self._feat[rows, node]] <= self._thr[rows, node]
+    nxt = np.where(go_left, left, self._right[rows, node])
+    node = np.where(active, nxt, node)
+return self._val[rows, node].mean(axis=0)     # moyenne des probabilites
+\end{lstlisting}
+
+\subsection{Dessin de l'interface : de 14,6 à 5,6\,ms}
+Le panneau affichait 41 textes par image, chacun dessiné deux fois pour son contour noir, à environ 0,3\,ms par appel. Sur le fond sombre et uni du panneau, ce contour est inutile : il est supprimé. De plus, le panneau n'est redessiné qu'une image sur trois, car son contenu évolue lentement, alors que l'image de la caméra reste mise à jour à chaque image.
+
+\subsection{Lecture de la caméra en parallèle}
+Dans la boucle initiale, la lecture d'une image attendait la caméra, puis le traitement commençait : les deux durées s'additionnaient. La caméra est désormais lue dans un thread dédié, qui garde toujours l'image la plus récente. Le traitement de l'image $N$ se fait pendant que la caméra acquiert l'image $N+1$.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figures/optimisations.png}
+\caption{Coût des deux étapes optimisées.}
+\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figures/budget_temps.png}
+\caption{Répartition du temps, session 3.}
+\end{subfigure}
+\caption{Effet des optimisations et budget de temps par image.}
+\label{fig:optim}
+\end{figure}
+
+\section{Limite matérielle}
+Après optimisation, MediaPipe représente l'essentiel du temps de traitement (41\,ms sur environ 55, figure~\ref{fig:optim}). Réduire la taille de l'image d'entrée ou passer en \texttt{model\_complexity = 0} n'apporte pas de gain mesurable : c'est la limite du processeur, un modèle à 2 cœurs de 2017. Les mesures ont aussi montré que ce processeur était occupé à 68\,\% par d'autres programmes avant même le lancement de la démo. Le jour de la présentation, il faudra donc fermer les programmes inutiles et brancher le chargeur.
+
+% =====================================================================
+\chapter{Validation finale}
+% =====================================================================
+
+Le tableau~\ref{tab:criteres} reprend les critères de validation de la section 7 du cahier des charges.
+
+\begin{table}[H]
+\centering
+\caption{Critères de validation finale.}
+\label{tab:criteres}
+\begin{tabularx}{\linewidth}{Xll}
+\toprule
+\textbf{Critère} & \textbf{Niveau} & \textbf{État} \\
+\midrule
+Détection correcte main gauche et main droite & Obligatoire & \ok{} \\
+Au moins 5 gestes distincts & Obligatoire & \ok{} (7) \\
+Keypoints visibles et stables & Obligatoire & \ok{} \\
+Affichage geste + main + FPS & Obligatoire & \ok{} \\
+Au moins 3 commandes vocales reconnues et affichées & Obligatoire & \ok{} sur fichiers ; micro à valider \\
+Temps réel fluide ($\geq 15$ FPS) & Obligatoire & \ok{} (18,0 FPS en live) \\
+Code propre, commenté, lançable & Obligatoire & \ok{} (\fichier{lancer\_demo.bat}) \\
+Prétraitement d'image activable & Recommandé & \ok{} (6 modes) \\
+Multi-mains + stabilisation des labels & Recommandé & \ok{} \\
+Historique, compteur, touches clavier & Bonus & \ok{} + enregistrement \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\chapter{Limites et perspectives}
+% =====================================================================
+
+\section{Limites}
+\begin{itemize}
+\item \textbf{Données} : collectées par une seule personne, dans un seul lieu. Le modèle n'a pas été testé sur d'autres mains (âge, couleur de peau, morphologie).
+\item \textbf{Audio} : robuste jusqu'à environ 10\,dB de rapport signal/bruit, fragile en dessous. Les tests ont porté sur une voix de synthèse ; la validation au vrai micro reste à faire.
+\item \textbf{Gestes statiques} uniquement : le système ne reconnaît pas les mouvements (balayage, rotation).
+\item \textbf{Matériel} : MediaPipe représente l'essentiel du temps de calcul, ce qui laisse peu de marge sur un processeur de 2017.
+\end{itemize}
+
+\section{Perspectives}
+\begin{itemize}
+\item collecter des données auprès de plusieurs personnes et dans plusieurs éclairages, puis évaluer par personne (validation croisée \emph{leave-one-subject-out}) ;
+\item ajouter une réduction de bruit spectrale (soustraction spectrale) avant Vosk ;
+\item reconnaître des gestes dynamiques à partir de séquences de keypoints (réseau récurrent ou à convolutions temporelles) ;
+\item piloter une vraie application : diaporama, lecteur multimédia, domotique ;
+\item exécuter MediaPipe sur GPU, ou sur un appareil plus récent, pour gagner en fluidité.
+\end{itemize}
+
+% =====================================================================
+\chapter*{Conclusion}
+\addcontentsline{toc}{chapter}{Conclusion}
+% =====================================================================
+
+Le système final répond à tous les critères obligatoires, recommandés et bonus du cahier des charges. La seule réserve concerne la validation des commandes vocales au vrai micro, coupé pendant les tests. Il reconnaît 7 gestes sur les deux mains avec 98,8\,\% de précision et comprend 6 commandes vocales hors ligne. Sa fusion exige l'accord du geste et de la voix, et il tourne à 18 images par seconde sur un ordinateur portable modeste.
+
+Au-delà du résultat, le projet illustre trois enseignements. D'abord, les notions du cours (convolution, filtrage, égalisation, correction gamma, espaces colorimétriques) structurent aussi bien une chaîne audio qu'une chaîne image. Ensuite, un score élevé sur un jeu de test ne suffit pas. Les mesures ciblées ont révélé deux défauts invisibles : 24,4\,\% sur la main opposée, puis 50,2\,\% sur des exemples variés. Chacun a été corrigé par une réponse simple, l'augmentation miroir puis la diversification des données. Enfin, l'optimisation doit partir de mesures. C'est le chronométrage étape par étape qui a montré que l'inférence du classifieur, et non MediaPipe, ralentissait d'abord la démonstration.
+
+% =====================================================================
+\appendix
+\chapter{Instructions de lancement}
+% =====================================================================
+
+\section{Lancer la démonstration}
+Double-cliquer sur \fichier{lancer\_demo.bat}, ou, depuis le dossier \fichier{HandGestureRecognition} :
+\begin{lstlisting}[language=bash,numbers=none]
+.venv-demo\Scripts\python.exe src\demo.py
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Options de la ligne de commande.}
+\begin{tabular}{ll}
+\toprule
+\textbf{Option} & \textbf{Effet} \\
+\midrule
+\texttt{--no-audio} & sans micro (touches 1 à 6) \\
+\texttt{--video fichier.mp4} & rejoue une vidéo de secours \\
+\texttt{--camera 1} & autre webcam \\
+\texttt{--backend DSHOW} & autre API caméra \\
+\texttt{--complexity 0} & modèle MediaPipe allégé \\
+\texttt{--benchmark 300} & mesure du FPS sans fenêtre \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Collecter des données et réentraîner}
+\begin{lstlisting}[language=bash,numbers=none]
+.venv-demo\Scripts\python.exe src\collect_data.py --add 150
+cd src
+..\.venv-demo\Scripts\python.exe preprocessing.py
+..\.venv-demo\Scripts\python.exe train_model.py
+..\.venv-demo\Scripts\python.exe evaluate_model.py
+\end{lstlisting}
+
+\section{Régénérer les figures de ce rapport}
+\begin{lstlisting}[language=bash,numbers=none]
+.venv-demo\Scripts\python.exe rapport\generer_figures.py --wav commandes.wav
+\end{lstlisting}
+
+\section{Installer l'environnement sur un autre poste}
+MediaPipe 0.10.21 demande Python 3.9 à 3.12.
+\begin{lstlisting}[language=bash,numbers=none]
+py -3.10 -m venv .venv-demo
+.venv-demo\Scripts\python.exe -m pip install -r requirements-demo.txt
+\end{lstlisting}
+Le modèle vocal \texttt{vosk-model-small-fr-0.22} se télécharge sur \url{https://alphacephei.com/vosk/models} et se décompresse dans \fichier{models/}.
+
+% =====================================================================
+\begin{thebibliography}{9}
+\addcontentsline{toc}{chapter}{Bibliographie}
+\bibitem{mediapipe} F. Zhang, V. Bazarevsky, A. Vakunov, A. Tkachenka, G. Sung, C.-L. Chang, M. Grundmann. \emph{MediaPipe Hands: On-device Real-time Hand Tracking}. arXiv:2006.10214, 2020.
+\bibitem{breiman} L. Breiman. \emph{Random Forests}. Machine Learning, 45(1), p.~5--32, 2001.
+\bibitem{zuiderveld} K. Zuiderveld. \emph{Contrast Limited Adaptive Histogram Equalization}. Graphics Gems IV, Academic Press, p.~474--485, 1994.
+\bibitem{kaldi} D. Povey et al. \emph{The Kaldi Speech Recognition Toolkit}. IEEE Workshop on Automatic Speech Recognition and Understanding (ASRU), 2011.
+\bibitem{opencv} G. Bradski. \emph{The OpenCV Library}. Dr. Dobb's Journal of Software Tools, 2000.
+\bibitem{sklearn} F. Pedregosa et al. \emph{Scikit-learn: Machine Learning in Python}. Journal of Machine Learning Research, 12, p.~2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}

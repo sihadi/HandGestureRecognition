@@ -1,0 +1,32 @@
+# Environnements virtuels
+.venv/
+.venv-demo/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Profilage
+src/prof
+*.prof
+
+# Enregistrements de démo (volumineux)
+recordings/
+
+# Modèle Vosk (à télécharger, voir README)
+models/vosk-model-*/
+
+# Rapport : archive générée
+rapport/rapport_overleaf.zip
+rapport/*.aux
+rapport/*.log
+rapport/*.out
+rapport/*.toc
+rapport/*.synctex.gz
+
+# Divers
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
